@@ -1,0 +1,69 @@
+import { Button, LineEdit, TextEdit, VerticalBox, HorizontalBox } from "std-widgets.slint";
+
+export component AppWindow inherits Window {
+    title: "Rust Auto Prototype";
+    width: 920px;
+    height: 680px;
+
+    in-out property <string> workspace_path;
+    in-out property <string> script_path;
+    in-out property <string> script_text;
+    in-out property <string> status_text;
+    in-out property <string> scripts_text;
+
+    callback open_default_workspace();
+    callback load_workspace(string);
+    callback load_script(string);
+    callback save_script(string, string);
+    callback run_script(string);
+    callback stop_script();
+    callback start_recording(string);
+    callback stop_recording();
+    callback refresh_scripts();
+
+    VerticalBox {
+        padding: 10px;
+        spacing: 8px;
+
+        Text { text: "Workspace"; font-size: 14px; font-weight: 700; }
+        HorizontalBox {
+            spacing: 8px;
+            LineEdit { text <=> root.workspace_path; placeholder-text: "workspace path"; }
+            Button { text: "Default"; clicked => { root.open_default_workspace(); } }
+            Button { text: "Open"; clicked => { root.load_workspace(root.workspace_path); } }
+        }
+
+        Text { text: "Script path inside workspace, e.g. scripts/main.star or recordings/demo.star"; }
+        HorizontalBox {
+            spacing: 8px;
+            LineEdit { text <=> root.script_path; placeholder-text: "scripts/main.star"; }
+            Button { text: "Load"; clicked => { root.load_script(root.script_path); } }
+            Button { text: "Save"; clicked => { root.save_script(root.script_path, root.script_text); } }
+            Button { text: "Refresh"; clicked => { root.refresh_scripts(); } }
+        }
+
+        HorizontalBox {
+            spacing: 8px;
+            Button { text: "Run"; clicked => { root.run_script(root.script_path); } }
+            Button { text: "Stop"; clicked => { root.stop_script(); } }
+            Button { text: "Start Rec"; clicked => { root.start_recording(root.script_path); } }
+            Button { text: "Stop Rec"; clicked => { root.stop_recording(); } }
+        }
+
+        Text { text: root.status_text; color: #204a87; }
+
+        HorizontalBox {
+            spacing: 8px;
+            VerticalBox {
+                Text { text: "Known scripts"; font-weight: 700; }
+                TextEdit { text <=> root.scripts_text; read-only: true; height: 150px; }
+            }
+        }
+
+        Text { text: "Editor"; font-weight: 700; }
+        TextEdit {
+            text <=> root.script_text;
+            font-family: "Consolas";
+        }
+    }
+}
