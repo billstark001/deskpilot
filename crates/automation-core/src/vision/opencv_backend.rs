@@ -12,7 +12,9 @@ pub struct OpenCvVision {
 
 impl OpenCvVision {
     pub fn new() -> Self {
-        Self { fallback: BasicVision }
+        Self {
+            fallback: BasicVision,
+        }
     }
 }
 
@@ -30,12 +32,27 @@ fn normalized_region(frame: &ImageFrame, region: Option<Rect>) -> Rect {
 }
 
 impl VisionAdapter for OpenCvVision {
-    fn pixel_matches(&self, frame: &ImageFrame, x: i32, y: i32, expected: Rgba, tolerance: u8) -> Result<bool> {
-        self.fallback.pixel_matches(frame, x, y, expected, tolerance)
+    fn pixel_matches(
+        &self,
+        frame: &ImageFrame,
+        x: i32,
+        y: i32,
+        expected: Rgba,
+        tolerance: u8,
+    ) -> Result<bool> {
+        self.fallback
+            .pixel_matches(frame, x, y, expected, tolerance)
     }
 
-    fn region_average_matches(&self, frame: &ImageFrame, region: Rect, expected: Rgba, tolerance: u8) -> Result<bool> {
-        self.fallback.region_average_matches(frame, region, expected, tolerance)
+    fn region_average_matches(
+        &self,
+        frame: &ImageFrame,
+        region: Rect,
+        expected: Rgba,
+        tolerance: u8,
+    ) -> Result<bool> {
+        self.fallback
+            .region_average_matches(frame, region, expected, tolerance)
     }
 
     fn template_match(
@@ -46,16 +63,36 @@ impl VisionAdapter for OpenCvVision {
         threshold: f32,
     ) -> Result<MatchResult> {
         let region = normalized_region(frame, region);
-        if region.x < 0 || region.y < 0 || region.x as u32 + region.width > frame.width || region.y as u32 + region.height > frame.height {
-            anyhow::bail!("search region exceeds frame: region={region:?}, frame={}x{}", frame.width, frame.height);
+        if region.x < 0
+            || region.y < 0
+            || region.x as u32 + region.width > frame.width
+            || region.y as u32 + region.height > frame.height
+        {
+            anyhow::bail!(
+                "search region exceeds frame: region={region:?}, frame={}x{}",
+                frame.width,
+                frame.height
+            );
         }
-        if template.width == 0 || template.height == 0 || template.width > region.width || template.height > region.height {
+        if template.width == 0
+            || template.height == 0
+            || template.width > region.width
+            || template.height > region.height
+        {
             return Ok(MatchResult::not_found(0.0));
         }
 
         let frame_mat = frame_to_mat(frame)?;
         let templ_mat = frame_to_mat(template)?;
-        let roi = Mat::roi(&frame_mat, CvRect::new(region.x, region.y, region.width as i32, region.height as i32))?;
+        let roi = Mat::roi(
+            &frame_mat,
+            CvRect::new(
+                region.x,
+                region.y,
+                region.width as i32,
+                region.height as i32,
+            ),
+        )?;
 
         let result_cols = region.width as i32 - template.width as i32 + 1;
         let result_rows = region.height as i32 - template.height as i32 + 1;
@@ -83,7 +120,12 @@ impl VisionAdapter for OpenCvVision {
         )?;
 
         let score = max_val as f32;
-        let rect = Rect::new(region.x + max_loc.x, region.y + max_loc.y, template.width, template.height);
+        let rect = Rect::new(
+            region.x + max_loc.x,
+            region.y + max_loc.y,
+            template.width,
+            template.height,
+        );
         if score >= threshold {
             Ok(MatchResult::found(score, rect))
         } else {

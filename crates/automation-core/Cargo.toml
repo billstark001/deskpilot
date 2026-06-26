@@ -1,9 +1,10 @@
 [package]
-name = "automation-core"
-version = "0.1.0"
+name = "deskpilot-core"
+version.workspace = true
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
+description.workspace = true
 
 [features]
 default = []
@@ -21,3 +22,6 @@ image.workspace = true
 starlark.workspace = true
 chrono.workspace = true
 opencv = { workspace = true, optional = true }
+
+[dev-dependencies]
+tempfile = "3.14"

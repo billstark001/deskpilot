@@ -35,7 +35,12 @@ pub struct Rect {
 
 impl Rect {
     pub const fn new(x: i32, y: i32, width: u32, height: u32) -> Self {
-        Self { x, y, width, height }
+        Self {
+            x,
+            y,
+            width,
+            height,
+        }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -79,9 +84,16 @@ impl ImageFrame {
     pub fn new(width: u32, height: u32, rgba: Vec<u8>) -> anyhow::Result<Self> {
         let expected = width as usize * height as usize * 4;
         if rgba.len() != expected {
-            anyhow::bail!("invalid RGBA buffer length: expected {expected}, got {}", rgba.len());
+            anyhow::bail!(
+                "invalid RGBA buffer length: expected {expected}, got {}",
+                rgba.len()
+            );
         }
-        Ok(Self { width, height, rgba })
+        Ok(Self {
+            width,
+            height,
+            rgba,
+        })
     }
 
     pub fn blank(width: u32, height: u32, color: Rgba) -> Self {
@@ -92,7 +104,11 @@ impl ImageFrame {
             px[2] = color.b;
             px[3] = color.a;
         }
-        Self { width, height, rgba }
+        Self {
+            width,
+            height,
+            rgba,
+        }
     }
 
     pub fn pixel(&self, x: i32, y: i32) -> Option<Rgba> {
@@ -115,7 +131,11 @@ impl ImageFrame {
         let x = rect.x as u32;
         let y = rect.y as u32;
         if x + rect.width > self.width || y + rect.height > self.height {
-            anyhow::bail!("crop rect exceeds frame: rect={rect:?}, frame={}x{}", self.width, self.height);
+            anyhow::bail!(
+                "crop rect exceeds frame: rect={rect:?}, frame={}x{}",
+                self.width,
+                self.height
+            );
         }
         let mut out = vec![0u8; rect.width as usize * rect.height as usize * 4];
         for row in 0..rect.height {
@@ -125,7 +145,11 @@ impl ImageFrame {
             out[dst_start..dst_start + rect.width as usize * 4]
                 .copy_from_slice(&self.rgba[src_start..src_end]);
         }
-        Ok(Self { width: rect.width, height: rect.height, rgba: out })
+        Ok(Self {
+            width: rect.width,
+            height: rect.height,
+            rgba: out,
+        })
     }
 }
 
@@ -249,14 +273,55 @@ pub struct MatchResult {
 
 impl MatchResult {
     pub fn not_found(score: f32) -> Self {
-        Self { found: false, score, rect: None }
+        Self {
+            found: false,
+            score,
+            rect: None,
+        }
     }
 
     pub fn found(score: f32, rect: Rect) -> Self {
-        Self { found: true, score, rect: Some(rect) }
+        Self {
+            found: true,
+            score,
+            rect: Some(rect),
+        }
     }
 
     pub fn center(&self) -> Option<Point> {
-        self.rect.map(|r| Point::new(r.x + (r.width / 2) as i32, r.y + (r.height / 2) as i32))
+        self.rect
+            .map(|r| Point::new(r.x + (r.width / 2) as i32, r.y + (r.height / 2) as i32))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn image_frame_validates_buffer_length_and_reads_pixels() {
+        let frame = ImageFrame::new(2, 1, vec![10, 20, 30, 255, 40, 50, 60, 255]).unwrap();
+
+        assert_eq!(frame.pixel(0, 0), Some(Rgba::rgb(10, 20, 30)));
+        assert_eq!(frame.pixel(1, 0), Some(Rgba::rgb(40, 50, 60)));
+        assert_eq!(frame.pixel(2, 0), None);
+        assert!(ImageFrame::new(2, 2, vec![0; 4]).is_err());
+    }
+
+    #[test]
+    fn key_and_mouse_values_parse_supported_forms() {
+        assert_eq!("ctrl".parse::<KeyCode>().unwrap(), KeyCode::Ctrl);
+        assert_eq!("F12".parse::<KeyCode>().unwrap(), KeyCode::F(12));
+        assert_eq!("a".parse::<KeyCode>().unwrap(), KeyCode::Char('a'));
+        assert!("F25".parse::<KeyCode>().is_err());
+        assert_eq!("left".parse::<MouseButton>().unwrap(), MouseButton::Left);
+        assert!("side".parse::<MouseButton>().is_err());
+    }
+
+    #[test]
+    fn match_result_reports_center() {
+        let result = MatchResult::found(1.0, Rect::new(10, 20, 8, 6));
+        assert_eq!(result.center(), Some(Point::new(14, 23)));
+        assert_eq!(MatchResult::not_found(0.2).center(), None);
     }
 }

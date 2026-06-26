@@ -13,9 +13,22 @@ use anyhow::Result;
 use std::path::Path;
 
 pub trait VisionAdapter: Send + Sync {
-    fn pixel_matches(&self, frame: &ImageFrame, x: i32, y: i32, expected: Rgba, tolerance: u8) -> Result<bool>;
+    fn pixel_matches(
+        &self,
+        frame: &ImageFrame,
+        x: i32,
+        y: i32,
+        expected: Rgba,
+        tolerance: u8,
+    ) -> Result<bool>;
 
-    fn region_average_matches(&self, frame: &ImageFrame, region: Rect, expected: Rgba, tolerance: u8) -> Result<bool>;
+    fn region_average_matches(
+        &self,
+        frame: &ImageFrame,
+        region: Rect,
+        expected: Rgba,
+        tolerance: u8,
+    ) -> Result<bool>;
 
     fn template_match(
         &self,

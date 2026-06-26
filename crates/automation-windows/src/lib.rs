@@ -1,5 +1,7 @@
 use anyhow::Result;
-use automation_core::{noop_platform_bundle, PlatformBundle};
+#[cfg(not(windows))]
+use deskpilot_core::noop_platform_bundle;
+use deskpilot_core::PlatformBundle;
 
 #[cfg(windows)]
 mod windows_impl;

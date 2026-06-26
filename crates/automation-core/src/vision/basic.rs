@@ -13,21 +13,38 @@ impl BasicVision {
         let x = region.x as u32;
         let y = region.y as u32;
         if x + region.width > frame.width || y + region.height > frame.height {
-            anyhow::bail!("region exceeds frame: region={region:?}, frame={}x{}", frame.width, frame.height);
+            anyhow::bail!(
+                "region exceeds frame: region={region:?}, frame={}x{}",
+                frame.width,
+                frame.height
+            );
         }
         Ok(())
     }
 }
 
 impl VisionAdapter for BasicVision {
-    fn pixel_matches(&self, frame: &ImageFrame, x: i32, y: i32, expected: Rgba, tolerance: u8) -> Result<bool> {
+    fn pixel_matches(
+        &self,
+        frame: &ImageFrame,
+        x: i32,
+        y: i32,
+        expected: Rgba,
+        tolerance: u8,
+    ) -> Result<bool> {
         let Some(actual) = frame.pixel(x, y) else {
             return Ok(false);
         };
         Ok(color_distance_linf(actual, expected) <= tolerance)
     }
 
-    fn region_average_matches(&self, frame: &ImageFrame, region: Rect, expected: Rgba, tolerance: u8) -> Result<bool> {
+    fn region_average_matches(
+        &self,
+        frame: &ImageFrame,
+        region: Rect,
+        expected: Rgba,
+        tolerance: u8,
+    ) -> Result<bool> {
         Self::validate_region(frame, region)?;
         if region.is_empty() {
             return Ok(false);
@@ -63,7 +80,11 @@ impl VisionAdapter for BasicVision {
             _ => Rect::new(0, 0, frame.width, frame.height),
         };
         Self::validate_region(frame, search)?;
-        if template.width == 0 || template.height == 0 || template.width > search.width || template.height > search.height {
+        if template.width == 0
+            || template.height == 0
+            || template.width > search.width
+            || template.height > search.height
+        {
             return Ok(MatchResult::not_found(0.0));
         }
 
@@ -101,5 +122,65 @@ impl VisionAdapter for BasicVision {
         } else {
             Ok(MatchResult::not_found(best_score.max(0.0)))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn frame_with_marker() -> ImageFrame {
+        ImageFrame::new(
+            4,
+            3,
+            vec![
+                0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 200, 10, 20,
+                255, 201, 10, 20, 255, 0, 0, 0, 255, 0, 0, 0, 255, 200, 11, 20, 255, 201, 11, 20,
+                255, 0, 0, 0, 255,
+            ],
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn pixel_and_average_matching_use_tolerance() {
+        let vision = BasicVision;
+        let frame = frame_with_marker();
+
+        assert!(vision
+            .pixel_matches(&frame, 1, 1, Rgba::rgb(202, 9, 22), 3)
+            .unwrap());
+        assert!(!vision
+            .pixel_matches(&frame, 1, 1, Rgba::rgb(250, 9, 22), 3)
+            .unwrap());
+        assert!(vision
+            .region_average_matches(&frame, Rect::new(1, 1, 2, 2), Rgba::rgb(200, 10, 20), 1)
+            .unwrap());
+    }
+
+    #[test]
+    fn template_match_finds_best_region() {
+        let vision = BasicVision;
+        let frame = frame_with_marker();
+        let template = frame.crop(Rect::new(1, 1, 2, 2)).unwrap();
+
+        let result = vision
+            .template_match(&frame, &template, None, 0.99)
+            .unwrap();
+
+        assert!(result.found);
+        assert_eq!(result.rect, Some(Rect::new(1, 1, 2, 2)));
+        assert_eq!(result.center(), Some(crate::types::Point::new(2, 2)));
+    }
+
+    #[test]
+    fn invalid_region_is_reported() {
+        let vision = BasicVision;
+        let frame = frame_with_marker();
+
+        let err = vision
+            .region_average_matches(&frame, Rect::new(3, 2, 2, 2), Rgba::rgb(0, 0, 0), 0)
+            .unwrap_err();
+        assert!(err.to_string().contains("region exceeds frame"));
     }
 }

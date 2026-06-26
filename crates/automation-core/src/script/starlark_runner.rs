@@ -4,11 +4,12 @@ use anyhow::{Context, Result};
 use starlark::any::ProvidesStaticType;
 use starlark::environment::{FrozenModule, Globals, GlobalsBuilder, Module};
 use starlark::eval::{Evaluator, ReturnFileLoader};
+use starlark::starlark_module;
 use starlark::syntax::{AstModule, Dialect};
+use starlark::values::float::StarlarkFloat;
 use starlark::values::none::NoneType;
 use starlark::values::FrozenHeapName;
-use starlark::starlark_module;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -24,16 +25,23 @@ struct EvalHost {
 
 impl StarlarkRunner {
     pub fn new(engine: Arc<AutomationEngine>) -> Self {
-        let globals = GlobalsBuilder::extended_by(&[]).with(automation_globals).build();
+        let globals = GlobalsBuilder::extended_by(&[])
+            .with(automation_globals)
+            .build();
         Self { engine, globals }
     }
 
     pub fn run_file(&self, rel_path: &str) -> Result<()> {
         self.engine.reset_stop();
-        self.engine.emit(RuntimeEvent::Status(format!("running {rel_path}")));
-        let host = EvalHost { engine: self.engine.clone() };
+        self.engine
+            .emit(RuntimeEvent::Status(format!("running {rel_path}")));
+        let host = EvalHost {
+            engine: self.engine.clone(),
+        };
         let mut loading = HashSet::new();
-        let result = self.eval_module_recursive(rel_path, &host, &mut loading).map(|_| ());
+        let result = self
+            .eval_module_recursive(rel_path, &host, &mut loading)
+            .map(|_| ());
         match &result {
             Ok(_) => self.engine.emit(RuntimeEvent::Finished),
             Err(e) => self.engine.emit(RuntimeEvent::Error(e.to_string())),
@@ -55,7 +63,7 @@ impl StarlarkRunner {
         let content = std::fs::read_to_string(&path)
             .with_context(|| format!("read Starlark module: {}", path.display()))?;
         let ast = AstModule::parse(module_id, content, &script_dialect())
-            .with_context(|| format!("parse Starlark module: {module_id}"))?;
+            .map_err(|e| anyhow::anyhow!("parse Starlark module {module_id}: {e}"))?;
 
         let mut frozen_loads: Vec<(String, FrozenModule)> = Vec::new();
         for load in ast.loads() {
@@ -64,20 +72,25 @@ impl StarlarkRunner {
             frozen_loads.push((loaded_id.to_string(), loaded));
         }
 
-        let module_refs: Vec<(&str, &FrozenModule)> = frozen_loads
+        let module_refs: HashMap<&str, &FrozenModule> = frozen_loads
             .iter()
             .map(|(id, module)| (id.as_str(), module))
             .collect();
-        let mut loader = ReturnFileLoader { modules: &module_refs };
+        let loader = ReturnFileLoader {
+            modules: &module_refs,
+        };
 
         let frozen = Module::with_temp_heap(|module| {
             {
                 let mut eval = Evaluator::new(&module);
                 eval.extra = Some(host);
-                eval.set_loader(&mut loader);
-                eval.eval_module(ast, &self.globals)?;
+                eval.set_loader(&loader);
+                eval.eval_module(ast, &self.globals)
+                    .map_err(|e| anyhow::anyhow!("evaluate Starlark module {module_id}: {e}"))?;
             }
-            Ok(module.freeze_named(FrozenHeapName::User(Box::new(module_id.to_owned())))?)
+            Ok::<FrozenModule, anyhow::Error>(
+                module.freeze_named(FrozenHeapName::User(Box::new(module_id.to_owned())))?,
+            )
         })?;
 
         loading.remove(module_id);
@@ -129,6 +142,7 @@ fn non_negative_u64(name: &str, v: i32) -> Result<u64> {
     Ok(v as u64)
 }
 
+#[allow(clippy::too_many_arguments)]
 #[starlark_module]
 fn automation_globals(builder: &mut GlobalsBuilder) {
     fn log<'v>(message: &str, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<NoneType> {
@@ -145,8 +159,14 @@ fn automation_globals(builder: &mut GlobalsBuilder) {
         Ok(host(eval)?.engine.is_stop_requested())
     }
 
-    fn press<'v>(key: &str, hold_ms: i32, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<NoneType> {
-        host(eval)?.engine.press(parse_key_arg(key)?, non_negative_u64("hold_ms", hold_ms)?)?;
+    fn press<'v>(
+        key: &str,
+        hold_ms: i32,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> anyhow::Result<NoneType> {
+        host(eval)?
+            .engine
+            .press(parse_key_arg(key)?, non_negative_u64("hold_ms", hold_ms)?)?;
         Ok(NoneType)
     }
 
@@ -165,7 +185,11 @@ fn automation_globals(builder: &mut GlobalsBuilder) {
         Ok(NoneType)
     }
 
-    fn move_rel<'v>(dx: i32, dy: i32, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<NoneType> {
+    fn move_rel<'v>(
+        dx: i32,
+        dy: i32,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> anyhow::Result<NoneType> {
         host(eval)?.engine.move_rel(dx, dy)?;
         Ok(NoneType)
     }
@@ -175,29 +199,65 @@ fn automation_globals(builder: &mut GlobalsBuilder) {
         Ok(NoneType)
     }
 
-    fn pixel_matches<'v>(x: i32, y: i32, r: i32, g: i32, b: i32, tolerance: i32, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<bool> {
-        let color = Rgba::rgb(u8_checked("r", r)?, u8_checked("g", g)?, u8_checked("b", b)?);
+    fn pixel_matches<'v>(
+        x: i32,
+        y: i32,
+        r: i32,
+        g: i32,
+        b: i32,
+        tolerance: i32,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> anyhow::Result<bool> {
+        let color = Rgba::rgb(
+            u8_checked("r", r)?,
+            u8_checked("g", g)?,
+            u8_checked("b", b)?,
+        );
         let tol = u8_checked("tolerance", tolerance)?;
         host(eval)?.engine.pixel_matches(x, y, color, tol)
     }
 
-    fn region_avg_matches<'v>(x: i32, y: i32, w: i32, h: i32, r: i32, g: i32, b: i32, tolerance: i32, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<bool> {
+    fn region_avg_matches<'v>(
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+        r: i32,
+        g: i32,
+        b: i32,
+        tolerance: i32,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> anyhow::Result<bool> {
         if w <= 0 || h <= 0 {
             anyhow::bail!("region width/height must be positive");
         }
         let region = Rect::new(x, y, w as u32, h as u32);
-        let color = Rgba::rgb(u8_checked("r", r)?, u8_checked("g", g)?, u8_checked("b", b)?);
+        let color = Rgba::rgb(
+            u8_checked("r", r)?,
+            u8_checked("g", g)?,
+            u8_checked("b", b)?,
+        );
         let tol = u8_checked("tolerance", tolerance)?;
         host(eval)?.engine.region_avg_matches(region, color, tol)
     }
 
-    fn template_match<'v>(path: &str, x: i32, y: i32, w: i32, h: i32, threshold: f64, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<bool> {
+    fn template_match<'v>(
+        path: &str,
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+        threshold: StarlarkFloat,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> anyhow::Result<bool> {
         let region = if w <= 0 || h <= 0 {
             None
         } else {
             Some(Rect::new(x, y, w as u32, h as u32))
         };
-        host(eval)?.engine.template_match(path, region, threshold as f32)
+        host(eval)?
+            .engine
+            .template_match(path, region, threshold.0 as f32)
     }
 
     fn move_to_last_match_center<'v>(eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<bool> {
@@ -205,6 +265,81 @@ fn automation_globals(builder: &mut GlobalsBuilder) {
     }
 
     fn workspace_path<'v>(path: &str, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<String> {
-        Ok(host(eval)?.engine.workspace_path(path)?.to_string_lossy().to_string())
+        Ok(host(eval)?
+            .engine
+            .workspace_path(path)?
+            .to_string_lossy()
+            .to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{noop_platform_bundle, BasicVision, Workspace};
+    use std::sync::mpsc;
+
+    fn test_engine(workspace: Workspace, tx: mpsc::Sender<RuntimeEvent>) -> Arc<AutomationEngine> {
+        let platform = noop_platform_bundle();
+        Arc::new(AutomationEngine::new(
+            workspace,
+            platform.input,
+            platform.capture,
+            Arc::new(BasicVision),
+            Some(tx),
+        ))
+    }
+
+    #[test]
+    fn runs_script_with_loads_and_emits_finished() {
+        let temp = tempfile::tempdir().unwrap();
+        let workspace = Workspace::open_or_create(temp.path().join("project")).unwrap();
+        workspace
+            .write_script(
+                "scripts/lib/helpers.star",
+                "def hello():\n    log('from helper')\n",
+            )
+            .unwrap();
+        workspace
+            .write_script(
+                "scripts/main.star",
+                "load('scripts/lib/helpers.star', 'hello')\nhello()\nwait_ms(1)\n",
+            )
+            .unwrap();
+        let (tx, rx) = mpsc::channel();
+        let runner = StarlarkRunner::new(test_engine(workspace, tx));
+
+        runner.run_file("scripts/main.star").unwrap();
+        let events: Vec<_> = rx.try_iter().collect();
+
+        assert!(events
+            .iter()
+            .any(|event| matches!(event, RuntimeEvent::Log(s) if s == "from helper")));
+        assert!(events
+            .iter()
+            .any(|event| matches!(event, RuntimeEvent::Finished)));
+    }
+
+    #[test]
+    fn rejects_absolute_script_loads() {
+        let temp = tempfile::tempdir().unwrap();
+        let workspace = Workspace::open_or_create(temp.path().join("project")).unwrap();
+        let absolute = workspace.root().join("scripts/main.star");
+        workspace
+            .write_script(
+                "scripts/main.star",
+                &format!(
+                    "load({:?}, 'thing')\n",
+                    absolute.to_string_lossy().to_string()
+                ),
+            )
+            .unwrap();
+        let (tx, _rx) = mpsc::channel();
+        let runner = StarlarkRunner::new(test_engine(workspace, tx));
+
+        let err = runner.run_file("scripts/main.star").unwrap_err();
+        assert!(err
+            .to_string()
+            .contains("absolute load paths are not allowed"));
     }
 }

@@ -20,7 +20,9 @@ impl ActiveScriptRecording {
         self.stop.store(true, Ordering::SeqCst);
         self.session.stop()?;
         match self.writer.take() {
-            Some(handle) => handle.join().unwrap_or_else(|_| anyhow::bail!("recorder writer thread panicked")),
+            Some(handle) => handle
+                .join()
+                .unwrap_or_else(|_| anyhow::bail!("recorder writer thread panicked")),
             None => Ok(0),
         }
     }
@@ -29,7 +31,10 @@ impl ActiveScriptRecording {
 pub struct ScriptRecorder;
 
 impl ScriptRecorder {
-    pub fn start(adapter: Arc<dyn RecorderAdapter>, output: PathBuf) -> Result<ActiveScriptRecording> {
+    pub fn start(
+        adapter: Arc<dyn RecorderAdapter>,
+        output: PathBuf,
+    ) -> Result<ActiveScriptRecording> {
         if let Some(parent) = output.parent() {
             fs::create_dir_all(parent)?;
         }
@@ -38,11 +43,19 @@ impl ScriptRecorder {
         let stop = Arc::new(AtomicBool::new(false));
         let writer_stop = stop.clone();
         let writer = thread::spawn(move || write_recorded_script(rx, output, writer_stop));
-        Ok(ActiveScriptRecording { stop, session, writer: Some(writer) })
+        Ok(ActiveScriptRecording {
+            stop,
+            session,
+            writer: Some(writer),
+        })
     }
 }
 
-fn write_recorded_script(rx: mpsc::Receiver<RecordedEvent>, output: PathBuf, stop: Arc<AtomicBool>) -> Result<usize> {
+fn write_recorded_script(
+    rx: mpsc::Receiver<RecordedEvent>,
+    output: PathBuf,
+    stop: Arc<AtomicBool>,
+) -> Result<usize> {
     let mut events = Vec::new();
     while !stop.load(Ordering::SeqCst) {
         match rx.recv_timeout(Duration::from_millis(100)) {
@@ -56,8 +69,12 @@ fn write_recorded_script(rx: mpsc::Receiver<RecordedEvent>, output: PathBuf, sto
     }
 
     let mut script = String::new();
-    writeln!(&mut script, "# Recorded by rust-auto prototype")?;
-    writeln!(&mut script, "# {}", Local::now().format("%Y-%m-%d %H:%M:%S"))?;
+    writeln!(&mut script, "# Recorded by DeskPilot")?;
+    writeln!(
+        &mut script,
+        "# {}",
+        Local::now().format("%Y-%m-%d %H:%M:%S")
+    )?;
     writeln!(&mut script)?;
 
     let mut last_at: Option<Instant> = None;

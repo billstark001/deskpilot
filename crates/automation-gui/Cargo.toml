@@ -1,19 +1,20 @@
 [package]
-name = "automation-gui"
-version = "0.1.0"
+name = "deskpilot"
+version.workspace = true
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
+description.workspace = true
 build = "build.rs"
 
 [features]
 default = []
-opencv-backend = ["automation-core/opencv-backend"]
+opencv-backend = ["deskpilot-core/opencv-backend"]
 
 [dependencies]
-automation-core = { path = "../automation-core" }
-automation-windows = { path = "../automation-windows" }
-automation-mac = { path = "../automation-mac" }
+deskpilot-core = { path = "../automation-core" }
+deskpilot-windows = { path = "../automation-windows" }
+deskpilot-mac = { path = "../automation-mac" }
 anyhow.workspace = true
 slint.workspace = true
 parking_lot.workspace = true

@@ -11,7 +11,7 @@ impl Workspace {
     pub fn default_root() -> PathBuf {
         dirs::data_local_dir()
             .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")))
-            .join("rust-auto-workspace")
+            .join("DeskPilot")
     }
 
     pub fn open_or_create(path: impl Into<PathBuf>) -> Result<Self> {
@@ -34,7 +34,9 @@ impl Workspace {
         } else {
             self.root.join(input)
         };
-        let full = joined.canonicalize().with_context(|| format!("canonicalize {}", joined.display()))?;
+        let full = joined
+            .canonicalize()
+            .with_context(|| format!("canonicalize {}", joined.display()))?;
         if !full.starts_with(&self.root) {
             anyhow::bail!("path escapes workspace: {}", input.display());
         }
@@ -111,7 +113,10 @@ fn collect_star_files(root: &Path, dir: &Path, out: &mut Vec<String>) -> Result<
         if path.is_dir() {
             collect_star_files(root, &path, out)?;
         } else if path.extension().and_then(|s| s.to_str()) == Some("star") {
-            let rel = path.strip_prefix(root)?.to_string_lossy().replace('\\', "/");
+            let rel = path
+                .strip_prefix(root)?
+                .to_string_lossy()
+                .replace('\\', "/");
             out.push(rel);
         }
     }
@@ -138,3 +143,59 @@ click("left")
 #     move_to_last_match_center()
 #     click("left")
 "#;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn open_or_create_builds_expected_layout_and_examples() {
+        let temp = tempfile::tempdir().unwrap();
+        let workspace = Workspace::open_or_create(temp.path().join("project")).unwrap();
+
+        assert!(workspace.root().join("scripts").is_dir());
+        assert!(workspace.root().join("assets").is_dir());
+        assert!(workspace.root().join("recordings").is_dir());
+
+        workspace.ensure_example_files().unwrap();
+        let scripts = workspace.list_scripts().unwrap();
+        assert_eq!(
+            scripts,
+            vec!["scripts/lib/helpers.star", "scripts/main.star"]
+        );
+    }
+
+    #[test]
+    fn resolve_for_write_rejects_parent_escape() {
+        let temp = tempfile::tempdir().unwrap();
+        let workspace = Workspace::open_or_create(temp.path().join("project")).unwrap();
+
+        let err = workspace.resolve_for_write("../outside.star").unwrap_err();
+        assert!(err.to_string().contains("parent path components"));
+    }
+
+    #[test]
+    fn resolve_existing_rejects_absolute_escape() {
+        let temp = tempfile::tempdir().unwrap();
+        let workspace = Workspace::open_or_create(temp.path().join("project")).unwrap();
+        let outside = temp.path().join("outside.star");
+        fs::write(&outside, "log('nope')").unwrap();
+
+        let err = workspace.resolve_existing(&outside).unwrap_err();
+        assert!(err.to_string().contains("path escapes workspace"));
+    }
+
+    #[test]
+    fn scripts_round_trip_inside_workspace() {
+        let temp = tempfile::tempdir().unwrap();
+        let workspace = Workspace::open_or_create(temp.path().join("project")).unwrap();
+
+        workspace
+            .write_script("scripts/custom.star", "log('ok')")
+            .unwrap();
+        assert_eq!(
+            workspace.read_script("scripts/custom.star").unwrap(),
+            "log('ok')"
+        );
+    }
+}

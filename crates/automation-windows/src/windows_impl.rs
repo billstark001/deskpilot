@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
-use automation_core::{
-    CaptureAdapter, ImageFrame, InputAdapter, KeyCode, MouseButton, PlatformBundle,
-    RecordedEvent, RecordedEventKind, RecorderAdapter, RecordingSession, Rect,
+use deskpilot_core::{
+    CaptureAdapter, ImageFrame, InputAdapter, KeyCode, MouseButton, PlatformBundle, RecordedEvent,
+    RecordedEventKind, RecorderAdapter, RecordingSession, Rect,
 };
 use std::collections::HashSet;
 use std::mem::{size_of, zeroed};
@@ -9,23 +9,23 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
-use windows::Win32::Foundation::{HWND, LPARAM, POINT};
+use windows::Win32::Foundation::{LPARAM, POINT};
 use windows::Win32::Graphics::Gdi::{
     BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits,
-    SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, CAPTUREBLT, DIB_RGB_COLORS, HBITMAP,
-    HGDIOBJ, SRCCOPY,
+    ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, CAPTUREBLT, DIB_RGB_COLORS,
+    HBITMAP, HGDIOBJ, SRCCOPY,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYBD_EVENT_FLAGS,
-    KEYEVENTF_KEYUP, MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP,
-    MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN,
-    MOUSEEVENTF_RIGHTUP, MOUSEINPUT, VIRTUAL_KEY, VK_BACK, VK_CONTROL, VK_DELETE, VK_DOWN,
-    VK_ESCAPE, VK_F1, VK_LEFT, VK_LBUTTON, VK_MENU, VK_MBUTTON, VK_RETURN, VK_RIGHT, VK_RBUTTON,
-    VK_SHIFT, VK_SPACE, VK_TAB, VK_UP, VK_LWIN,
+    GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT,
+    KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_LEFTDOWN,
+    MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_MOVE,
+    MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEINPUT, VIRTUAL_KEY, VK_BACK, VK_CONTROL,
+    VK_DELETE, VK_DOWN, VK_ESCAPE, VK_F1, VK_LBUTTON, VK_LEFT, VK_LWIN, VK_MBUTTON, VK_MENU,
+    VK_RBUTTON, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetAsyncKeyState, GetCursorPos, GetSystemMetrics, ReleaseDC, SM_CXSCREEN, SM_CXVIRTUALSCREEN,
-    SM_CYSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
+    GetCursorPos, GetSystemMetrics, SM_CXSCREEN, SM_CXVIRTUALSCREEN, SM_CYSCREEN,
+    SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
 };
 
 #[derive(Debug, Clone, Default)]
@@ -93,11 +93,17 @@ impl CaptureAdapter for WindowsPlatform {
 }
 
 impl RecorderAdapter for WindowsPlatform {
-    fn start_recording(&self, tx: mpsc::Sender<RecordedEvent>) -> Result<Box<dyn RecordingSession>> {
+    fn start_recording(
+        &self,
+        tx: mpsc::Sender<RecordedEvent>,
+    ) -> Result<Box<dyn RecordingSession>> {
         let stop = Arc::new(AtomicBool::new(false));
         let thread_stop = stop.clone();
         let join = thread::spawn(move || recorder_loop(tx, thread_stop));
-        Ok(Box::new(WindowsRecordingSession { stop, join: Some(join) }))
+        Ok(Box::new(WindowsRecordingSession {
+            stop,
+            join: Some(join),
+        }))
     }
 }
 
@@ -117,8 +123,13 @@ impl RecordingSession for WindowsRecordingSession {
 }
 
 fn send_key(key: KeyCode, up: bool) -> Result<()> {
-    let vk = vk_from_key(&key).with_context(|| format!("unsupported key for Windows adapter: {key}"))?;
-    let flags = if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) };
+    let vk =
+        vk_from_key(&key).with_context(|| format!("unsupported key for Windows adapter: {key}"))?;
+    let flags = if up {
+        KEYEVENTF_KEYUP
+    } else {
+        KEYBD_EVENT_FLAGS(0)
+    };
     let input = INPUT {
         r#type: INPUT_KEYBOARD,
         Anonymous: INPUT_0 {
@@ -138,7 +149,12 @@ fn send_key(key: KeyCode, up: bool) -> Result<()> {
     Ok(())
 }
 
-fn send_mouse(dx: i32, dy: i32, data: u32, flags: windows::Win32::UI::Input::KeyboardAndMouse::MOUSE_EVENT_FLAGS) -> Result<()> {
+fn send_mouse(
+    dx: i32,
+    dy: i32,
+    data: u32,
+    flags: windows::Win32::UI::Input::KeyboardAndMouse::MOUSE_EVENT_FLAGS,
+) -> Result<()> {
     let input = INPUT {
         r#type: INPUT_MOUSE,
         Anonymous: INPUT_0 {
@@ -198,39 +214,40 @@ fn capture_gdi(region: Option<Rect>) -> Result<ImageFrame> {
     }
 
     unsafe {
-        let screen_dc = GetDC(HWND(0));
-        if screen_dc.0 == 0 {
+        let screen_dc = GetDC(None);
+        if screen_dc.0.is_null() {
             anyhow::bail!("GetDC failed");
         }
-        let mem_dc = CreateCompatibleDC(screen_dc);
-        if mem_dc.0 == 0 {
-            ReleaseDC(HWND(0), screen_dc);
+        let mem_dc = CreateCompatibleDC(Some(screen_dc));
+        if mem_dc.0.is_null() {
+            ReleaseDC(None, screen_dc);
             anyhow::bail!("CreateCompatibleDC failed");
         }
-        let bitmap: HBITMAP = CreateCompatibleBitmap(screen_dc, rect.width as i32, rect.height as i32);
-        if bitmap.0 == 0 {
-            DeleteDC(mem_dc);
-            ReleaseDC(HWND(0), screen_dc);
+        let bitmap: HBITMAP =
+            CreateCompatibleBitmap(screen_dc, rect.width as i32, rect.height as i32);
+        if bitmap.0.is_null() {
+            let _ = DeleteDC(mem_dc);
+            ReleaseDC(None, screen_dc);
             anyhow::bail!("CreateCompatibleBitmap failed");
         }
         let old = SelectObject(mem_dc, HGDIOBJ(bitmap.0));
-        let ok = BitBlt(
+        let bitblt = BitBlt(
             mem_dc,
             0,
             0,
             rect.width as i32,
             rect.height as i32,
-            screen_dc,
+            Some(screen_dc),
             rect.x,
             rect.y,
             SRCCOPY | CAPTUREBLT,
         );
-        if !ok.as_bool() {
+        if let Err(e) = bitblt {
             SelectObject(mem_dc, old);
-            DeleteObject(HGDIOBJ(bitmap.0));
-            DeleteDC(mem_dc);
-            ReleaseDC(HWND(0), screen_dc);
-            anyhow::bail!("BitBlt failed");
+            let _ = DeleteObject(HGDIOBJ(bitmap.0));
+            let _ = DeleteDC(mem_dc);
+            ReleaseDC(None, screen_dc);
+            anyhow::bail!("BitBlt failed: {e}");
         }
 
         let mut bmi: BITMAPINFO = zeroed();
@@ -255,9 +272,9 @@ fn capture_gdi(region: Option<Rect>) -> Result<ImageFrame> {
         );
 
         SelectObject(mem_dc, old);
-        DeleteObject(HGDIOBJ(bitmap.0));
-        DeleteDC(mem_dc);
-        ReleaseDC(HWND(0), screen_dc);
+        let _ = DeleteObject(HGDIOBJ(bitmap.0));
+        let _ = DeleteDC(mem_dc);
+        ReleaseDC(None, screen_dc);
 
         if got == 0 {
             anyhow::bail!("GetDIBits failed");
@@ -283,7 +300,10 @@ fn recorder_loop(tx: mpsc::Sender<RecordedEvent>, stop: Arc<AtomicBool>) {
             let down = unsafe { (GetAsyncKeyState(vk as i32) as u16 & 0x8000) != 0 };
             if down && !last_keys.contains(&vk) {
                 if let Some(key) = key_from_vk(vk) {
-                    let _ = tx.send(RecordedEvent { at: now, kind: RecordedEventKind::KeyPress { key } });
+                    let _ = tx.send(RecordedEvent {
+                        at: now,
+                        kind: RecordedEventKind::KeyPress { key },
+                    });
                 }
                 last_keys.insert(vk);
             } else if !down {
@@ -292,10 +312,13 @@ fn recorder_loop(tx: mpsc::Sender<RecordedEvent>, stop: Arc<AtomicBool>) {
         }
 
         let mut point = POINT::default();
-        if unsafe { GetCursorPos(&mut point).as_bool() } {
+        if unsafe { GetCursorPos(&mut point).is_ok() } {
             let pos = (point.x, point.y);
             if last_pos.map(|p| distance2(p, pos) >= 25).unwrap_or(true) {
-                let _ = tx.send(RecordedEvent { at: now, kind: RecordedEventKind::MouseMoveAbs { x: pos.0, y: pos.1 } });
+                let _ = tx.send(RecordedEvent {
+                    at: now,
+                    kind: RecordedEventKind::MouseMoveAbs { x: pos.0, y: pos.1 },
+                });
                 last_pos = Some(pos);
             }
         }
@@ -305,7 +328,10 @@ fn recorder_loop(tx: mpsc::Sender<RecordedEvent>, stop: Arc<AtomicBool>) {
         for i in 0..3 {
             let down = unsafe { (GetAsyncKeyState(button_vks[i] as i32) as u16 & 0x8000) != 0 };
             if !down && last_buttons[i] {
-                let _ = tx.send(RecordedEvent { at: now, kind: RecordedEventKind::MouseClick { button: buttons[i] } });
+                let _ = tx.send(RecordedEvent {
+                    at: now,
+                    kind: RecordedEventKind::MouseClick { button: buttons[i] },
+                });
             }
             last_buttons[i] = down;
         }
@@ -324,7 +350,18 @@ fn recordable_keys() -> Vec<u16> {
     let mut out = Vec::new();
     out.extend(b'0' as u16..=b'9' as u16);
     out.extend(b'A' as u16..=b'Z' as u16);
-    out.extend([VK_TAB.0, VK_ESCAPE.0, VK_RETURN.0, VK_SPACE.0, VK_BACK.0, VK_DELETE.0, VK_UP.0, VK_DOWN.0, VK_LEFT.0, VK_RIGHT.0]);
+    out.extend([
+        VK_TAB.0,
+        VK_ESCAPE.0,
+        VK_RETURN.0,
+        VK_SPACE.0,
+        VK_BACK.0,
+        VK_DELETE.0,
+        VK_UP.0,
+        VK_DOWN.0,
+        VK_LEFT.0,
+        VK_RIGHT.0,
+    ]);
     for n in 0..24 {
         out.push(VK_F1.0 + n);
     }

@@ -6,7 +6,7 @@ use anyhow::{Context, Result};
 use parking_lot::Mutex;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, mpsc};
+use std::sync::{mpsc, Arc};
 use std::time::Duration;
 
 #[derive(Debug, Clone)]
@@ -145,19 +145,30 @@ impl AutomationEngine {
     pub fn region_avg_matches(&self, region: Rect, color: Rgba, tolerance: u8) -> Result<bool> {
         let frame = self.capture(Some(region))?;
         let local = Rect::new(0, 0, frame.width, frame.height);
-        self.vision.region_average_matches(&frame, local, color, tolerance)
+        self.vision
+            .region_average_matches(&frame, local, color, tolerance)
     }
 
-    pub fn template_match(&self, template_path: &str, region: Option<Rect>, threshold: f32) -> Result<bool> {
-        let full = self.workspace.resolve_existing(template_path)
+    pub fn template_match(
+        &self,
+        template_path: &str,
+        region: Option<Rect>,
+        threshold: f32,
+    ) -> Result<bool> {
+        let full = self
+            .workspace
+            .resolve_existing(template_path)
             .with_context(|| format!("resolve template path: {template_path}"))?;
         let template = load_rgba_image(&full)
             .with_context(|| format!("load template image: {}", full.display()))?;
         let frame = self.capture(None)?;
-        let result = self.vision.template_match(&frame, &template, region, threshold)?;
+        let result = self
+            .vision
+            .template_match(&frame, &template, region, threshold)?;
         *self.last_match.lock() = Some(result.clone());
         self.emit(RuntimeEvent::Status(format!(
-            "template_match found={} score={:.3}", result.found, result.score
+            "template_match found={} score={:.3}",
+            result.found, result.score
         )));
         Ok(result.found)
     }

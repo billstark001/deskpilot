@@ -45,7 +45,8 @@ pub trait RecordingSession: Send {
 }
 
 pub trait RecorderAdapter: Send + Sync {
-    fn start_recording(&self, tx: mpsc::Sender<RecordedEvent>) -> Result<Box<dyn RecordingSession>>;
+    fn start_recording(&self, tx: mpsc::Sender<RecordedEvent>)
+        -> Result<Box<dyn RecordingSession>>;
 }
 
 #[derive(Clone)]
@@ -93,7 +94,11 @@ impl InputAdapter for NoopPlatform {
 impl CaptureAdapter for NoopPlatform {
     fn capture(&self, region: Option<Rect>) -> Result<ImageFrame> {
         let rect = region.unwrap_or(Rect::new(0, 0, 1280, 720));
-        Ok(ImageFrame::blank(rect.width.max(1), rect.height.max(1), Rgba::rgb(0, 0, 0)))
+        Ok(ImageFrame::blank(
+            rect.width.max(1),
+            rect.height.max(1),
+            Rgba::rgb(0, 0, 0),
+        ))
     }
 }
 
@@ -106,7 +111,10 @@ impl RecordingSession for NoopRecordingSession {
 }
 
 impl RecorderAdapter for NoopPlatform {
-    fn start_recording(&self, _tx: mpsc::Sender<RecordedEvent>) -> Result<Box<dyn RecordingSession>> {
+    fn start_recording(
+        &self,
+        _tx: mpsc::Sender<RecordedEvent>,
+    ) -> Result<Box<dyn RecordingSession>> {
         Ok(Box::new(NoopRecordingSession))
     }
 }

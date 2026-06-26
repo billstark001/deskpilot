@@ -8,9 +8,11 @@ members = [
 resolver = "2"
 
 [workspace.package]
+version = "0.1.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
-authors = ["prototype"]
+authors = ["DeskPilot contributors"]
+description = "A desktop automation tool with scriptable input, capture, and visual matching."
 
 [workspace.dependencies]
 anyhow = "1.0"

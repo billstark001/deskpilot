@@ -1,6 +1,6 @@
-use anyhow::{Context, Result};
-use automation_core::script::StarlarkRunner;
-use automation_core::{
+use anyhow::Result;
+use deskpilot_core::script::StarlarkRunner;
+use deskpilot_core::{
     noop_platform_bundle, ActiveScriptRecording, AutomationEngine, BasicVision, PlatformBundle,
     RuntimeEvent, ScriptRecorder, Workspace,
 };
@@ -11,7 +11,7 @@ use std::sync::{mpsc, Arc};
 use std::thread;
 
 #[cfg(feature = "opencv-backend")]
-use automation_core::OpenCvVision;
+use deskpilot_core::OpenCvVision;
 
 slint::include_modules!();
 
@@ -31,7 +31,13 @@ fn main() -> Result<()> {
     let engine = make_engine(initial_workspace.clone(), platform.clone(), Some(event_tx));
 
     let ui = AppWindow::new()?;
-    ui.set_workspace_path(initial_workspace.root().to_string_lossy().into());
+    ui.set_workspace_path(
+        initial_workspace
+            .root()
+            .to_string_lossy()
+            .to_string()
+            .into(),
+    );
     ui.set_script_path("scripts/main.star".into());
     ui.set_script_text(initial_workspace.read_script("scripts/main.star")?.into());
     ui.set_status_text("Idle".into());
@@ -51,12 +57,16 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-fn make_engine(workspace: Workspace, platform: PlatformBundle, tx: Option<mpsc::Sender<RuntimeEvent>>) -> Arc<AutomationEngine> {
+fn make_engine(
+    workspace: Workspace,
+    platform: PlatformBundle,
+    tx: Option<mpsc::Sender<RuntimeEvent>>,
+) -> Arc<AutomationEngine> {
     #[cfg(feature = "opencv-backend")]
-    let vision: Arc<dyn automation_core::VisionAdapter> = Arc::new(OpenCvVision::new());
+    let vision: Arc<dyn deskpilot_core::VisionAdapter> = Arc::new(OpenCvVision::new());
 
     #[cfg(not(feature = "opencv-backend"))]
-    let vision: Arc<dyn automation_core::VisionAdapter> = Arc::new(BasicVision);
+    let vision: Arc<dyn deskpilot_core::VisionAdapter> = Arc::new(BasicVision);
 
     Arc::new(AutomationEngine::new(
         workspace,
@@ -70,7 +80,7 @@ fn make_engine(workspace: Workspace, platform: PlatformBundle, tx: Option<mpsc::
 fn default_platform() -> PlatformBundle {
     #[cfg(target_os = "windows")]
     {
-        automation_windows::default_platform_bundle().unwrap_or_else(|e| {
+        deskpilot_windows::default_platform_bundle().unwrap_or_else(|e| {
             eprintln!("failed to create Windows platform: {e:#}; falling back to noop");
             noop_platform_bundle()
         })
@@ -78,7 +88,7 @@ fn default_platform() -> PlatformBundle {
 
     #[cfg(target_os = "macos")]
     {
-        automation_mac::default_platform_bundle().unwrap_or_else(|e| {
+        deskpilot_mac::default_platform_bundle().unwrap_or_else(|e| {
             eprintln!("failed to create macOS platform: {e:#}; falling back to noop");
             noop_platform_bundle()
         })
@@ -106,7 +116,9 @@ fn wire_callbacks(ui: &AppWindow, state: AppState) {
     ui.on_load_workspace(move |path| {
         let weak = weak.clone();
         let st = st.clone();
-        run_ui_task(weak, move |ui| open_workspace(&st, PathBuf::from(path.as_str()), ui));
+        run_ui_task(weak, move |ui| {
+            open_workspace(&st, PathBuf::from(path.as_str()), ui)
+        });
     });
 
     let weak = ui.as_weak();
@@ -140,7 +152,9 @@ fn wire_callbacks(ui: &AppWindow, state: AppState) {
     let weak = ui.as_weak();
     let st = state.clone();
     ui.on_run_script(move |rel| {
-        let Some(ui) = weak.upgrade() else { return; };
+        let Some(ui) = weak.upgrade() else {
+            return;
+        };
         let engine = st.engine.lock().clone();
         let rel = rel.to_string();
         ui.set_status_text(format!("Running {rel}").into());
@@ -205,7 +219,7 @@ fn wire_callbacks(ui: &AppWindow, state: AppState) {
     });
 }
 
-fn open_workspace(state: &AppState, path: PathBuf, ui: AppWindow) -> Result<()> {
+fn open_workspace(state: &AppState, path: PathBuf, ui: &AppWindow) -> Result<()> {
     let ws = Workspace::open_or_create(path)?;
     ws.ensure_example_files()?;
     let (tx, rx) = mpsc::channel::<RuntimeEvent>();
@@ -213,12 +227,12 @@ fn open_workspace(state: &AppState, path: PathBuf, ui: AppWindow) -> Result<()> 
     *state.workspace.lock() = ws.clone();
     *state.engine.lock() = engine;
 
-    ui.set_workspace_path(ws.root().to_string_lossy().into());
+    ui.set_workspace_path(ws.root().to_string_lossy().to_string().into());
     ui.set_script_path("scripts/main.star".into());
     ui.set_script_text(ws.read_script("scripts/main.star")?.into());
     ui.set_scripts_text(ws.list_scripts()?.join("\n").into());
     ui.set_status_text("Workspace opened".into());
-    wire_event_pump(&ui, rx);
+    wire_event_pump(ui, rx);
     Ok(())
 }
 
@@ -244,10 +258,10 @@ fn wire_event_pump(ui: &AppWindow, rx: mpsc::Receiver<RuntimeEvent>) {
 
 fn run_ui_task<F>(weak: slint::Weak<AppWindow>, f: F)
 where
-    F: FnOnce(AppWindow) -> Result<()> + 'static,
+    F: FnOnce(&AppWindow) -> Result<()> + 'static,
 {
     if let Some(ui) = weak.upgrade() {
-        if let Err(e) = f(ui.clone()) {
+        if let Err(e) = f(&ui) {
             ui.set_status_text(format!("Error: {e:#}").into());
         }
     }

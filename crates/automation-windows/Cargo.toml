@@ -1,12 +1,13 @@
 [package]
-name = "automation-windows"
-version = "0.1.0"
+name = "deskpilot-windows"
+version.workspace = true
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
+description = "Windows platform adapter for DeskPilot."
 
 [dependencies]
-automation-core = { path = "../automation-core" }
+deskpilot-core = { path = "../automation-core" }
 anyhow.workspace = true
 parking_lot.workspace = true
 
