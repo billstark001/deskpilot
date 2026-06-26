@@ -49,11 +49,37 @@ pub trait RecorderAdapter: Send + Sync {
         -> Result<Box<dyn RecordingSession>>;
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HotkeyAction {
+    Run,
+    Stop,
+    ToggleRecording,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HotkeyBinding {
+    pub action: HotkeyAction,
+    pub shortcut: String,
+}
+
+pub trait HotkeyRegistration: Send {
+    fn stop(&mut self) -> Result<()>;
+}
+
+pub trait HotkeyAdapter: Send + Sync {
+    fn start_hotkeys(
+        &self,
+        bindings: Vec<HotkeyBinding>,
+        tx: mpsc::Sender<HotkeyAction>,
+    ) -> Result<Box<dyn HotkeyRegistration>>;
+}
+
 #[derive(Clone)]
 pub struct PlatformBundle {
     pub input: Arc<dyn InputAdapter>,
     pub capture: Arc<dyn CaptureAdapter>,
     pub recorder: Arc<dyn RecorderAdapter>,
+    pub hotkeys: Arc<dyn HotkeyAdapter>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -119,11 +145,30 @@ impl RecorderAdapter for NoopPlatform {
     }
 }
 
+struct NoopHotkeyRegistration;
+
+impl HotkeyRegistration for NoopHotkeyRegistration {
+    fn stop(&mut self) -> Result<()> {
+        Ok(())
+    }
+}
+
+impl HotkeyAdapter for NoopPlatform {
+    fn start_hotkeys(
+        &self,
+        _bindings: Vec<HotkeyBinding>,
+        _tx: mpsc::Sender<HotkeyAction>,
+    ) -> Result<Box<dyn HotkeyRegistration>> {
+        Ok(Box::new(NoopHotkeyRegistration))
+    }
+}
+
 pub fn noop_platform_bundle() -> PlatformBundle {
     let platform = Arc::new(NoopPlatform);
     PlatformBundle {
         input: platform.clone(),
         capture: platform.clone(),
-        recorder: platform,
+        recorder: platform.clone(),
+        hotkeys: platform,
     }
 }

@@ -17,6 +17,7 @@ impl Workspace {
     pub fn open_or_create(path: impl Into<PathBuf>) -> Result<Self> {
         let root = path.into();
         fs::create_dir_all(root.join("scripts"))?;
+        fs::create_dir_all(root.join("scripts/recordings"))?;
         fs::create_dir_all(root.join("assets"))?;
         fs::create_dir_all(root.join("recordings"))?;
         let root = root.canonicalize().context("canonicalize workspace root")?;
@@ -154,6 +155,7 @@ mod tests {
         let workspace = Workspace::open_or_create(temp.path().join("project")).unwrap();
 
         assert!(workspace.root().join("scripts").is_dir());
+        assert!(workspace.root().join("scripts/recordings").is_dir());
         assert!(workspace.root().join("assets").is_dir());
         assert!(workspace.root().join("recordings").is_dir());
 

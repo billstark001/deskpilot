@@ -1,0 +1,423 @@
+import { FileNode } from "types.slint";
+
+export component NavButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected;
+    in property <bool> dark;
+    callback clicked();
+
+    height: 32px;
+    min-width: 50px;
+    border-radius: 4px;
+    background: selected ? (dark ? #315f9b : #d7e7fb) : (touch.has-hover ? (dark ? #263342 : #e8edf4) : #00000000);
+
+    Text {
+        x: 10px;
+        width: parent.width - 20px;
+        text: root.label;
+        color: selected ? (root.dark ? white : #12395f) : (root.dark ? #d7dde6 : #334155);
+        font-size: 13px;
+        vertical-alignment: center;
+        horizontal-alignment: center;
+    }
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+export component ToolButton inherits Rectangle {
+    in property <string> label;
+    in property <image> icon;
+    in property <bool> dark;
+    in property <color> tint;
+    callback clicked();
+
+    min-width: 82px;
+    height: 30px;
+    border-radius: 4px;
+    background: touch.pressed ? (dark ? #27476c : #c9dced) : (touch.has-hover ? (dark ? #345b86 : #ddebf8) : (dark ? #24364b : #edf4fb));
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 6px;
+        cross-axis-alignment: center;
+
+        Image {
+            width: 16px;
+            height: 16px;
+            source: root.icon;
+            colorize: root.tint;
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.label;
+            color: root.dark ? #f8fbff : #18324f;
+            font-size: 12px;
+            vertical-alignment: center;
+            horizontal-alignment: left;
+            overflow: elide;
+        }
+    }
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+export component SectionTitle inherits Text {
+    in property <bool> dark;
+    font-size: 12px;
+    font-weight: 700;
+    color: dark ? #9fb0c5 : #5c6d82;
+}
+
+export component PlainButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> dark;
+    callback clicked();
+
+    height: 30px;
+    min-width: 76px;
+    border-radius: 4px;
+    background: touch.pressed ? (dark ? #27476c : #c9dced) : (touch.has-hover ? (dark ? #345b86 : #ddebf8) : (dark ? #24364b : #edf4fb));
+
+    Text {
+        text: root.label;
+        color: root.dark ? #f8fbff : #18324f;
+        font-size: 12px;
+        vertical-alignment: center;
+        horizontal-alignment: center;
+    }
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+export component TextField inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <bool> dark;
+
+    height: 32px;
+    border-radius: 4px;
+    background: dark ? #111820 : #ffffff;
+    border-color: dark ? #334155 : #cbd5e1;
+    border-width: 1px;
+
+    Text {
+        x: 10px;
+        width: parent.width - 20px;
+        text: root.text == "" ? root.placeholder : "";
+        color: root.dark ? #64748b : #94a3b8;
+        font-size: 12px;
+        vertical-alignment: center;
+    }
+
+    TextInput {
+        text <=> root.text;
+        x: 10px;
+        width: parent.width - 20px;
+        height: parent.height;
+        color: root.dark ? #e6edf6 : #1f2b38;
+        font-size: 13px;
+        selection-background-color: root.dark ? #264f78 : #bfdbfe;
+        selection-foreground-color: root.dark ? #ffffff : #0f172a;
+    }
+}
+
+export component ReadOnlyTextPanel inherits Rectangle {
+    in property <string> text;
+    in property <bool> dark;
+
+    background: dark ? #111820 : #ffffff;
+    border-color: dark ? #334155 : #cbd5e1;
+    border-width: 1px;
+    border-radius: 4px;
+
+    Flickable {
+        viewport-width: root.width;
+        viewport-height: max(root.height, input.preferred-height + 20px);
+
+        input := TextInput {
+            text: root.text;
+            x: 10px;
+            y: 10px;
+            width: root.width - 20px;
+            height: max(root.height - 20px, self.preferred-height);
+            read-only: true;
+            single-line: false;
+            font-family: "Consolas";
+            font-size: 12px;
+            color: root.dark ? #e6edf6 : #1f2b38;
+            selection-background-color: root.dark ? #264f78 : #bfdbfe;
+            selection-foreground-color: root.dark ? #ffffff : #0f172a;
+        }
+    }
+}
+
+export component Splitter inherits Rectangle {
+    in property <bool> dark;
+    callback dragged(float);
+
+    width: 7px;
+    background: touch.has-hover || touch.pressed ? (dark ? #3b5169 : #c6d4e2) : #00000000;
+
+    Rectangle {
+        width: 1px;
+        x: 3px;
+        background: root.dark ? #3a4654 : #d5dee8;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: ew-resize;
+        moved => {
+            if (self.pressed) {
+                root.dragged((self.mouse-x - self.pressed-x) / 1px);
+            }
+        }
+    }
+}
+
+export component FileTreeRow inherits Rectangle {
+    in property <FileNode> node;
+    in property <string> active_path;
+    in property <bool> dark;
+    in property <string> rename_label;
+    in property <string> duplicate_label;
+    in property <string> new_file_label;
+    in property <string> new_folder_label;
+    in property <string> cut_label;
+    in property <string> copy_label;
+    in property <string> paste_label;
+    in property <string> delete_label;
+    in property <string> open_system_label;
+    in property <string> open_label;
+    callback open(string);
+    callback toggle(string);
+    callback menu_action(string, string);
+
+    height: 28px;
+    border-radius: 4px;
+    background: node.path == active_path ? (dark ? #243f63 : #dbeafe) : (touch.has-hover ? (dark ? #202b37 : #eef3f8) : #00000000);
+
+    ContextMenuArea {
+        enabled: true;
+        Menu {
+            MenuItem { title: root.open_label; activated => { if (root.node.is_dir) { root.toggle(root.node.path); } else { root.open(root.node.path); } } }
+            MenuItem { title: root.new_file_label; enabled: root.node.is_dir; activated => { root.menu_action("new-file", root.node.path); } }
+            MenuItem { title: root.new_folder_label; enabled: root.node.is_dir; activated => { root.menu_action("new-folder", root.node.path); } }
+            MenuItem { title: root.rename_label; activated => { root.menu_action("rename", root.node.path); } }
+            MenuItem { title: root.duplicate_label; activated => { root.menu_action("duplicate", root.node.path); } }
+            MenuItem { title: root.cut_label; activated => { root.menu_action("cut", root.node.path); } }
+            MenuItem { title: root.copy_label; activated => { root.menu_action("copy", root.node.path); } }
+            MenuItem { title: root.paste_label; enabled: root.node.is_dir; activated => { root.menu_action("paste", root.node.path); } }
+            MenuItem { title: root.delete_label; activated => { root.menu_action("delete", root.node.path); } }
+            MenuItem { title: root.open_system_label; activated => { root.menu_action("open-system", root.node.path); } }
+        }
+    }
+
+    Text {
+        x: 8px + root.node.depth * 14px;
+        width: 16px;
+        text: root.node.is_dir ? (root.node.expanded ? "v" : ">") : "";
+        color: root.dark ? #9fb0c5 : #65758b;
+        font-size: 12px;
+        vertical-alignment: center;
+        horizontal-alignment: center;
+    }
+
+    Image {
+        x: 28px + root.node.depth * 14px;
+        y: 6px;
+        width: 15px;
+        height: 15px;
+        source: root.node.is_dir ? @image-url("../assets/icons/folder.svg") : @image-url("../assets/icons/file.svg");
+        colorize: root.node.is_dir ? (root.dark ? #f3c86b : #b7791f) : (root.dark ? #b8d6ff : #2563a7);
+    }
+
+    Text {
+        x: 48px + root.node.depth * 14px;
+        width: parent.width - self.x - 8px;
+        text: root.node.name;
+        color: root.node.path == root.active_path ? (root.dark ? #d7e7ff : #174a80) : (root.dark ? #d7dde6 : #273544);
+        font-size: 12px;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    touch := TouchArea {
+        clicked => {
+            if (root.node.is_dir) {
+                root.toggle(root.node.path);
+            } else {
+                root.open(root.node.path);
+            }
+        }
+    }
+}
+
+export component EditorTab inherits Rectangle {
+    in property <string> path;
+    in property <bool> dirty;
+    in property <bool> selected;
+    in property <bool> dark;
+    callback activate(string);
+    callback close(string);
+
+    height: 34px;
+    min-width: 132px;
+    border-radius: 0px;
+    background: selected ? (dark ? #111820 : #ffffff) : (touch.has-hover ? (dark ? #202b37 : #eef3f8) : (dark ? #18222d : #e8edf4));
+
+    Text {
+        x: 10px;
+        width: parent.width - 34px;
+        text: root.path + (root.dirty ? " *" : "");
+        color: root.selected ? (root.dark ? #f8fbff : #10233a) : (root.dark ? #d7dde6 : #263445);
+        font-size: 12px;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    Rectangle {
+        x: parent.width - 28px;
+        y: 5px;
+        width: 23px;
+        height: 23px;
+        border-radius: 3px;
+        background: close-touch.has-hover ? (root.dark ? #2d3b4d : #dbe4ee) : #00000000;
+
+        Image {
+            x: 4px;
+            y: 4px;
+            width: 14px;
+            height: 14px;
+            source: @image-url("../assets/icons/close.svg");
+            colorize: root.dark ? #d7dde6 : #334155;
+        }
+
+        close-touch := TouchArea {
+            clicked => { root.close(root.path); }
+        }
+    }
+
+    touch := TouchArea {
+        clicked => { root.activate(root.path); }
+    }
+}
+
+export component CodeEditor inherits Rectangle {
+    in-out property <string> text;
+    in property <styled-text> highlighted;
+    in property <string> line_numbers;
+    in property <string> diagnostics;
+    in property <bool> dark;
+    in property <bool> word_wrap;
+    in property <int> line_count;
+    callback edited(string);
+    property <length> cursor_x: 0px;
+    property <length> cursor_y: 0px;
+
+    background: dark ? #0d1117 : #fbfdff;
+    border-color: dark ? #293647 : #d8e1eb;
+    border-width: 1px;
+
+    Flickable {
+        interactive: false;
+        height: parent.height - diag.height;
+        viewport-width: root.width;
+        viewport-height: max(self.height, root.line_count * 19px + 28px);
+
+        layer := Rectangle {
+            width: root.width - 24px;
+            height: max(root.line_count * 19px + 24px, parent.height);
+            x: 12px;
+            y: 10px;
+            background: #00000000;
+
+            Rectangle {
+                x: 0px;
+                width: 44px;
+                height: parent.height;
+                background: root.dark ? #111820 : #f0f4f8;
+                border-color: root.dark ? #253243 : #d4dde8;
+                border-width: 1px;
+            }
+
+            Text {
+                x: 0px;
+                y: 0px;
+                width: 36px;
+                height: parent.height;
+                text: root.line_numbers;
+                color: root.dark ? #77869a : #718096;
+                font-family: "Consolas";
+                font-size: 14px;
+                horizontal-alignment: right;
+            }
+
+            StyledText {
+                x: 56px;
+                y: 0px;
+                width: parent.width - 56px;
+                text: root.highlighted;
+                default-font-family: "Consolas";
+                default-font-size: 14px;
+                default-color: root.dark ? #d7dde6 : #1f2937;
+            }
+
+            input := TextInput {
+                text <=> root.text;
+                x: 56px;
+                y: 0px;
+                width: parent.width - 56px;
+                height: parent.height;
+                single-line: false;
+                wrap: root.word_wrap ? TextWrap.word-wrap : TextWrap.no-wrap;
+                font-family: "Consolas";
+                font-size: 14px;
+                color: root.dark ? #e6edf610 : #0f172a10;
+                selection-background-color: root.dark ? #2f6faa : #8fc5ff;
+                selection-foreground-color: root.dark ? #ffffff : #051526;
+                text-cursor-width: 3px;
+                edited => { root.edited(self.text); }
+                cursor-position-changed(pos) => {
+                    root.cursor_x = pos.x;
+                    root.cursor_y = pos.y;
+                }
+            }
+
+            Rectangle {
+                x: 56px + root.cursor_x;
+                y: root.cursor_y;
+                width: 2px;
+                height: 18px;
+                background: input.has-focus ? (root.dark ? #ffffff : #10233a) : #00000000;
+            }
+        }
+    }
+
+    diag := Rectangle {
+        y: parent.height - self.height;
+        height: 82px;
+        background: root.dark ? #101923 : #f3f6fa;
+        border-color: root.dark ? #293647 : #d8e1eb;
+        border-width: 1px;
+
+        Text {
+            x: 12px;
+            y: 8px;
+            width: parent.width - 24px;
+            height: parent.height - 16px;
+            text: root.diagnostics;
+            color: root.dark ? #c8d4e2 : #334155;
+            font-family: "Consolas";
+            font-size: 12px;
+            wrap: TextWrap.word-wrap;
+        }
+    }
+}

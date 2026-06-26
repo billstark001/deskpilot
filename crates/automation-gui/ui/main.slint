@@ -1,15 +1,54 @@
-import { Button, LineEdit, TextEdit, VerticalBox, HorizontalBox } from "std-widgets.slint";
+import { CheckBox, ComboBox } from "std-widgets.slint";
+import { NavButton, ToolButton, SectionTitle, PlainButton, TextField, ReadOnlyTextPanel, Splitter, FileTreeRow, EditorTab, CodeEditor } from "components.slint";
+import { FileNode, OpenTab, UiStrings } from "types.slint";
 
 export component AppWindow inherits Window {
     title: "DeskPilot";
-    width: 920px;
-    height: 680px;
+    preferred-width: 1240px;
+    preferred-height: 780px;
 
     in-out property <string> workspace_path;
     in-out property <string> script_path;
     in-out property <string> script_text;
     in-out property <string> status_text;
     in-out property <string> scripts_text;
+    in-out property <[FileNode]> file_nodes;
+    in-out property <[OpenTab]> open_tabs;
+    in-out property <string> diagnostics_text;
+    in-out property <styled-text> highlight_markup;
+    in-out property <string> line_numbers_text;
+    in-out property <int> code_line_count: 1;
+    in-out property <bool> script_dirty: false;
+    in-out property <string> active_page: "editor";
+    in-out property <string> language: "zh";
+    in-out property <[string]> language_options;
+    in-out property <string> language_display;
+    in-out property <[string]> theme_options;
+    in-out property <string> theme_display;
+    in-out property <UiStrings> tr;
+    in-out property <string> shortcut_run: "Ctrl+R";
+    in-out property <string> shortcut_stop: "Ctrl+.";
+    in-out property <string> shortcut_record: "Ctrl+Shift+R";
+    in-out property <string> shortcut_settings: "Ctrl+,";
+    in-out property <string> pending_file_action;
+    in-out property <string> pending_file_path;
+    in-out property <string> file_action_target;
+    in-out property <bool> word_wrap: true;
+    in-out property <bool> dark_theme: false;
+    in-out property <float> sidebar_width: 250;
+
+    property <color> app_bg: dark_theme ? #0f141b : #edf1f5;
+    property <color> panel_bg: dark_theme ? #151d26 : #f8fafc;
+    property <color> surface_bg: dark_theme ? #111820 : #ffffff;
+    property <color> toolbar_bg: dark_theme ? #182330 : #e7edf4;
+    property <color> nav_bg: dark_theme ? #0d131a : #f9fbfd;
+    property <color> border: dark_theme ? #2c3948 : #d5dee8;
+    property <color> text_primary: dark_theme ? #e6edf6 : #1f2b38;
+    property <color> text_secondary: dark_theme ? #9fb0c5 : #5c6d82;
+    property <color> control_text: dark_theme ? #f8fbff : #172033;
+    property <color> icon_color: dark_theme ? #d8e8ff : #174a80;
+
+    background: app_bg;
 
     callback open_default_workspace();
     callback load_workspace(string);
@@ -20,50 +59,417 @@ export component AppWindow inherits Window {
     callback start_recording(string);
     callback stop_recording();
     callback refresh_scripts();
+    callback analyze_script(string);
+    callback language_changed(string);
+    callback theme_changed(string);
+    callback shortcut_action(string);
+    callback resize_sidebar(float);
+    callback toggle_tree_node(string);
+    callback file_menu_action(string, string);
+    callback apply_file_action(string, string, string);
+    callback select_tab(string);
+    callback close_tab(string);
+    callback update_open_doc(string, string);
 
-    VerticalBox {
-        padding: 10px;
-        spacing: 8px;
+    FocusScope {
+        width: parent.width;
+        height: parent.height;
+        focus-on-click: true;
 
-        Text { text: "Workspace"; font-size: 14px; font-weight: 700; }
-        HorizontalBox {
-            spacing: 8px;
-            LineEdit { text <=> root.workspace_path; placeholder-text: "workspace path"; }
-            Button { text: "Default"; clicked => { root.open_default_workspace(); } }
-            Button { text: "Open"; clicked => { root.load_workspace(root.workspace_path); } }
+        KeyBinding {
+            keys: @keys(Control + S);
+            activated => { root.save_script(root.script_path, root.script_text); }
         }
 
-        Text { text: "Script path inside workspace, e.g. scripts/main.star or recordings/demo.star"; }
-        HorizontalBox {
-            spacing: 8px;
-            LineEdit { text <=> root.script_path; placeholder-text: "scripts/main.star"; }
-            Button { text: "Load"; clicked => { root.load_script(root.script_path); } }
-            Button { text: "Save"; clicked => { root.save_script(root.script_path, root.script_text); } }
-            Button { text: "Refresh"; clicked => { root.refresh_scripts(); } }
+        KeyBinding {
+            keys: @keys(Control + R);
+            activated => { root.shortcut_action("run"); }
         }
 
-        HorizontalBox {
-            spacing: 8px;
-            Button { text: "Run"; clicked => { root.run_script(root.script_path); } }
-            Button { text: "Stop"; clicked => { root.stop_script(); } }
-            Button { text: "Start Rec"; clicked => { root.start_recording(root.script_path); } }
-            Button { text: "Stop Rec"; clicked => { root.stop_recording(); } }
+        KeyBinding {
+            keys: @keys(Control + Period);
+            activated => { root.shortcut_action("stop"); }
         }
 
-        Text { text: root.status_text; color: #204a87; }
+        KeyBinding {
+            keys: @keys(Control + Comma);
+            activated => { root.shortcut_action("settings"); }
+        }
 
-        HorizontalBox {
-            spacing: 8px;
-            VerticalBox {
-                Text { text: "Known scripts"; font-weight: 700; }
-                TextEdit { text <=> root.scripts_text; read-only: true; height: 150px; }
+        VerticalLayout {
+            spacing: 0px;
+
+            Rectangle {
+                height: 44px;
+                background: root.nav_bg;
+                border-color: root.border;
+                border-width: 1px;
+
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    spacing: 8px;
+                    alignment: start;
+                    cross-axis-alignment: center;
+
+                    Text {
+                        text: "DeskPilot";
+                        color: root.text_primary;
+                        font-size: 18px;
+                        font-weight: 800;
+                        vertical-alignment: center;
+                        width: 132px;
+                    }
+
+                    NavButton {
+                        label: root.tr.nav_editor;
+                        dark: root.dark_theme;
+                        selected: root.active_page == "editor";
+                        clicked => { root.active_page = "editor"; }
+                    }
+                    NavButton {
+                        label: root.tr.nav_workspace;
+                        dark: root.dark_theme;
+                        selected: root.active_page == "workspace";
+                        clicked => { root.active_page = "workspace"; }
+                    }
+                    NavButton {
+                        label: root.tr.nav_settings;
+                        dark: root.dark_theme;
+                        selected: root.active_page == "settings";
+                        clicked => { root.active_page = "settings"; }
+                    }
+                    NavButton {
+                        label: root.tr.nav_about;
+                        dark: root.dark_theme;
+                        selected: root.active_page == "about";
+                        clicked => { root.active_page = "about"; }
+                    }
+
+                    Rectangle { horizontal-stretch: 1; }
+                }
             }
-        }
 
-        Text { text: "Editor"; font-weight: 700; }
-        TextEdit {
-            text <=> root.script_text;
-            font-family: "Consolas";
+            Rectangle {
+                height: 42px;
+                background: root.toolbar_bg;
+                border-color: root.border;
+                border-width: 1px;
+
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    spacing: 8px;
+                    alignment: start;
+                    cross-axis-alignment: center;
+
+                    ToolButton { label: root.tr.save; icon: @image-url("../assets/icons/save.svg"); dark: root.dark_theme; tint: root.icon_color; clicked => { root.save_script(root.script_path, root.script_text); } }
+                    ToolButton { label: root.tr.run; icon: @image-url("../assets/icons/play.svg"); dark: root.dark_theme; tint: root.icon_color; clicked => { root.run_script(root.script_path); } }
+                    ToolButton { label: root.tr.stop; icon: @image-url("../assets/icons/stop.svg"); dark: root.dark_theme; tint: root.icon_color; clicked => { root.stop_script(); } }
+                    ToolButton { label: root.tr.check; icon: @image-url("../assets/icons/search.svg"); dark: root.dark_theme; tint: root.icon_color; clicked => { root.analyze_script(root.script_text); } }
+                    ToolButton { label: root.tr.record; icon: @image-url("../assets/icons/record.svg"); dark: root.dark_theme; tint: #e85555; clicked => { root.start_recording(root.script_path); } }
+                    ToolButton { label: root.tr.end_record; icon: @image-url("../assets/icons/stop.svg"); dark: root.dark_theme; tint: root.icon_color; clicked => { root.stop_recording(); } }
+                    ToolButton { label: root.tr.refresh; icon: @image-url("../assets/icons/refresh.svg"); dark: root.dark_theme; tint: root.icon_color; clicked => { root.refresh_scripts(); } }
+
+                    Rectangle { horizontal-stretch: 1; }
+
+                    Text {
+                        text: root.status_text;
+                        color: root.text_secondary;
+                        font-size: 12px;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
+                }
+            }
+
+            if root.active_page == "editor": HorizontalLayout {
+                spacing: 0px;
+                vertical-stretch: 1;
+
+                Rectangle {
+                    width: root.sidebar_width * 1px;
+                    background: root.panel_bg;
+                    border-color: root.border;
+                    border-width: 1px;
+
+                    VerticalLayout {
+                        padding: 0px;
+                        spacing: 0px;
+
+                        Rectangle {
+                            height: 34px;
+                            background: root.panel_bg;
+                            border-color: root.border;
+                            border-width: 1px;
+
+                            Text {
+                                x: 10px;
+                                width: parent.width - 20px;
+                                text: root.tr.files;
+                                color: root.text_secondary;
+                                font-size: 12px;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        tree-pane := Rectangle {
+                            vertical-stretch: 1;
+                            background: root.panel_bg;
+
+                            ContextMenuArea {
+                                enabled: true;
+                                Menu {
+                                    MenuItem { title: root.tr.new_file; activated => { root.file_menu_action("new-file", "scripts"); } }
+                                    MenuItem { title: root.tr.new_folder; activated => { root.file_menu_action("new-folder", "scripts"); } }
+                                    MenuItem { title: root.tr.paste; activated => { root.file_menu_action("paste", "scripts"); } }
+                                    MenuItem { title: root.tr.open_system; activated => { root.file_menu_action("open-system", "scripts"); } }
+                                }
+                            }
+
+                            Flickable {
+                                x: 8px;
+                                y: 8px;
+                                width: parent.width - 16px;
+                                height: parent.height - 16px;
+                                viewport-width: self.width;
+                                viewport-height: max(self.height, root.file_nodes.length * 29px);
+
+                                files-inner := VerticalLayout {
+                                    width: parent.width;
+                                    spacing: 1px;
+
+                                    for node in root.file_nodes: FileTreeRow {
+                                        node: node;
+                                        active_path: root.script_path;
+                                        dark: root.dark_theme;
+                                        open_label: root.tr.open;
+                                        rename_label: root.tr.rename;
+                                        duplicate_label: root.tr.duplicate;
+                                        new_file_label: root.tr.new_file;
+                                        new_folder_label: root.tr.new_folder;
+                                        cut_label: root.tr.cut;
+                                        copy_label: root.tr.copy;
+                                        paste_label: root.tr.paste;
+                                        delete_label: root.tr.delete_file;
+                                        open_system_label: root.tr.open_system;
+                                        open(path) => { root.load_script(path); }
+                                        toggle(path) => { root.toggle_tree_node(path); }
+                                        menu_action(action, path) => { root.file_menu_action(action, path); }
+                                    }
+                                }
+                            }
+                        }
+
+                        if root.pending_file_action != "": Rectangle {
+                            x: 8px;
+                            width: parent.width - 16px;
+                            height: 112px;
+                            background: root.surface_bg;
+                            border-color: root.border;
+                            border-width: 1px;
+                            border-radius: 4px;
+
+                            VerticalLayout {
+                                padding: 8px;
+                                spacing: 6px;
+
+                                Text {
+                                    text: root.pending_file_action + ": " + root.pending_file_path;
+                                    color: root.text_secondary;
+                                    font-size: 11px;
+                                    overflow: elide;
+                                }
+
+                                TextField {
+                                    text <=> root.file_action_target;
+                                    placeholder: root.tr.target_path;
+                                    dark: root.dark_theme;
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    PlainButton {
+                                        label: root.tr.apply;
+                                        dark: root.dark_theme;
+                                        clicked => { root.apply_file_action(root.pending_file_action, root.pending_file_path, root.file_action_target); }
+                                    }
+                                    PlainButton {
+                                        label: root.tr.cancel;
+                                        dark: root.dark_theme;
+                                        clicked => {
+                                            root.pending_file_action = "";
+                                            root.pending_file_path = "";
+                                            root.file_action_target = "";
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Splitter { dark: root.dark_theme; dragged(delta) => { root.resize_sidebar(delta); } }
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                    background: root.surface_bg;
+
+                    VerticalLayout {
+                        spacing: 0px;
+
+                        Rectangle {
+                            height: 35px;
+                            background: root.dark_theme ? #18222d : #e8edf4;
+                            border-color: root.border;
+                            border-width: 1px;
+
+                            HorizontalLayout {
+                                spacing: 1px;
+                                for tab in root.open_tabs: EditorTab {
+                                    path: tab.path;
+                                    dirty: tab.dirty;
+                                    dark: root.dark_theme;
+                                    selected: tab.path == root.script_path;
+                                    activate(path) => { root.select_tab(path); }
+                                    close(path) => { root.close_tab(path); }
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                            }
+                        }
+
+                        CodeEditor {
+                            text <=> root.script_text;
+                            highlighted: root.highlight_markup;
+                            line_numbers: root.line_numbers_text;
+                            diagnostics: root.diagnostics_text;
+                            dark: root.dark_theme;
+                            word_wrap: root.word_wrap;
+                            line_count: root.code_line_count;
+                            vertical-stretch: 1;
+                            edited(text) => {
+                                root.update_open_doc(root.script_path, text);
+                                root.analyze_script(text);
+                            }
+                        }
+                    }
+                }
+            }
+
+            if root.active_page == "workspace": Rectangle {
+                background: root.app_bg;
+                vertical-stretch: 1;
+
+                VerticalLayout {
+                    padding: 18px;
+                    spacing: 14px;
+
+                    Text { text: root.tr.workspace_settings; font-size: 22px; font-weight: 800; color: root.text_primary; }
+                    SectionTitle { text: root.tr.workspace_path; dark: root.dark_theme; }
+
+                    HorizontalLayout {
+                        spacing: 8px;
+                        height: 34px;
+                        TextField {
+                            text <=> root.workspace_path;
+                            placeholder: root.tr.workspace_path;
+                            dark: root.dark_theme;
+                            horizontal-stretch: 1;
+                        }
+                        PlainButton { label: root.tr.default_workspace; dark: root.dark_theme; clicked => { root.open_default_workspace(); } }
+                        PlainButton { label: root.tr.open; dark: root.dark_theme; clicked => { root.load_workspace(root.workspace_path); } }
+                    }
+
+                    SectionTitle { text: root.tr.known_scripts; dark: root.dark_theme; }
+                    ReadOnlyTextPanel {
+                        text: root.scripts_text;
+                        dark: root.dark_theme;
+                        vertical-stretch: 1;
+                    }
+                }
+            }
+
+            if root.active_page == "settings": Rectangle {
+                background: root.app_bg;
+                vertical-stretch: 1;
+
+                VerticalLayout {
+                    padding: 18px;
+                    spacing: 14px;
+
+                    Text { text: root.tr.settings; font-size: 22px; font-weight: 800; color: root.text_primary; }
+
+                    HorizontalLayout {
+                        spacing: 10px;
+                        height: 34px;
+                        SectionTitle { text: root.tr.language; dark: root.dark_theme; width: 140px; vertical-alignment: center; }
+                        ComboBox {
+                            model: root.language_options;
+                            current-value: root.language_display;
+                            selected(value) => { root.language_changed(value); }
+                            horizontal-stretch: 1;
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 10px;
+                        height: 34px;
+                        SectionTitle { text: root.tr.theme; dark: root.dark_theme; width: 140px; vertical-alignment: center; }
+                        ComboBox {
+                            model: root.theme_options;
+                            current-value: root.theme_display;
+                            selected(value) => { root.theme_changed(value); }
+                            horizontal-stretch: 1;
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 10px;
+                        height: 34px;
+                        SectionTitle { text: root.tr.run_script; dark: root.dark_theme; width: 140px; vertical-alignment: center; }
+                        TextField { text <=> root.shortcut_run; dark: root.dark_theme; horizontal-stretch: 1; }
+                    }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        height: 34px;
+                        SectionTitle { text: root.tr.stop_script; dark: root.dark_theme; width: 140px; vertical-alignment: center; }
+                        TextField { text <=> root.shortcut_stop; dark: root.dark_theme; horizontal-stretch: 1; }
+                    }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        height: 34px;
+                        SectionTitle { text: root.tr.record_script; dark: root.dark_theme; width: 140px; vertical-alignment: center; }
+                        TextField { text <=> root.shortcut_record; dark: root.dark_theme; horizontal-stretch: 1; }
+                    }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        height: 34px;
+                        SectionTitle { text: root.tr.open_settings; dark: root.dark_theme; width: 140px; vertical-alignment: center; }
+                        TextField { text <=> root.shortcut_settings; dark: root.dark_theme; horizontal-stretch: 1; }
+                    }
+
+                    CheckBox {
+                        text: root.tr.word_wrap;
+                        checked <=> root.word_wrap;
+                    }
+                }
+            }
+
+            if root.active_page == "about": Rectangle {
+                background: root.app_bg;
+                vertical-stretch: 1;
+
+                VerticalLayout {
+                    padding: 18px;
+                    spacing: 12px;
+
+                    Text { text: root.tr.about_title; font-size: 24px; font-weight: 800; color: root.text_primary; }
+                    Text { text: root.tr.about_body; color: root.text_primary; font-size: 14px; wrap: TextWrap.word-wrap; }
+                    Text { text: root.tr.about_safety; color: root.text_secondary; wrap: TextWrap.word-wrap; }
+                }
+            }
         }
     }
 }

@@ -1,7 +1,8 @@
 use anyhow::{Context, Result};
 use deskpilot_core::{
-    CaptureAdapter, ImageFrame, InputAdapter, KeyCode, MouseButton, PlatformBundle, RecordedEvent,
-    RecordedEventKind, RecorderAdapter, RecordingSession, Rect,
+    CaptureAdapter, HotkeyAction, HotkeyAdapter, HotkeyBinding, HotkeyRegistration, ImageFrame,
+    InputAdapter, KeyCode, MouseButton, PlatformBundle, RecordedEvent, RecordedEventKind,
+    RecorderAdapter, RecordingSession, Rect,
 };
 use std::collections::HashSet;
 use std::mem::{size_of, zeroed};
@@ -9,23 +10,25 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
-use windows::Win32::Foundation::{LPARAM, POINT};
+use windows::Win32::Foundation::{LPARAM, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits,
     ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, CAPTUREBLT, DIB_RGB_COLORS,
     HBITMAP, HGDIOBJ, SRCCOPY,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT,
-    KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_LEFTDOWN,
+    GetAsyncKeyState, RegisterHotKey, SendInput, UnregisterHotKey, HOT_KEY_MODIFIERS, INPUT,
+    INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, MOD_ALT,
+    MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_LEFTDOWN,
     MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_MOVE,
     MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEINPUT, VIRTUAL_KEY, VK_BACK, VK_CONTROL,
     VK_DELETE, VK_DOWN, VK_ESCAPE, VK_F1, VK_LBUTTON, VK_LEFT, VK_LWIN, VK_MBUTTON, VK_MENU,
     VK_RBUTTON, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, GetSystemMetrics, SM_CXSCREEN, SM_CXVIRTUALSCREEN, SM_CYSCREEN,
-    SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
+    GetCursorPos, GetMessageW, GetSystemMetrics, PostThreadMessageW, MSG, SM_CXSCREEN,
+    SM_CXVIRTUALSCREEN, SM_CYSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
+    WM_HOTKEY, WM_QUIT,
 };
 
 #[derive(Debug, Clone, Default)]
@@ -41,7 +44,8 @@ impl WindowsPlatform {
         Ok(PlatformBundle {
             input: p.clone(),
             capture: p.clone(),
-            recorder: p,
+            recorder: p.clone(),
+            hotkeys: p,
         })
     }
 }
@@ -104,6 +108,41 @@ impl RecorderAdapter for WindowsPlatform {
             stop,
             join: Some(join),
         }))
+    }
+}
+
+impl HotkeyAdapter for WindowsPlatform {
+    fn start_hotkeys(
+        &self,
+        bindings: Vec<HotkeyBinding>,
+        tx: mpsc::Sender<HotkeyAction>,
+    ) -> Result<Box<dyn HotkeyRegistration>> {
+        let (thread_tx, thread_rx) = mpsc::channel();
+        let join = thread::spawn(move || hotkey_loop(bindings, tx, thread_tx));
+        let thread_id = thread_rx
+            .recv()
+            .context("failed to start Windows hotkey thread")?;
+        Ok(Box::new(WindowsHotkeyRegistration {
+            thread_id,
+            join: Some(join),
+        }))
+    }
+}
+
+struct WindowsHotkeyRegistration {
+    thread_id: u32,
+    join: Option<JoinHandle<()>>,
+}
+
+impl HotkeyRegistration for WindowsHotkeyRegistration {
+    fn stop(&mut self) -> Result<()> {
+        unsafe {
+            let _ = PostThreadMessageW(self.thread_id, WM_QUIT, WPARAM(0), LPARAM(0));
+        }
+        if let Some(join) = self.join.take() {
+            let _ = join.join();
+        }
+        Ok(())
     }
 }
 
@@ -386,4 +425,71 @@ fn key_from_vk(vk: u16) -> Option<KeyCode> {
         v if (VK_F1.0..=VK_F1.0 + 23).contains(&v) => KeyCode::F((v - VK_F1.0 + 1) as u8),
         _ => return None,
     })
+}
+
+fn hotkey_loop(
+    bindings: Vec<HotkeyBinding>,
+    tx: mpsc::Sender<HotkeyAction>,
+    ready_tx: mpsc::Sender<u32>,
+) {
+    let thread_id = unsafe { windows::Win32::System::Threading::GetCurrentThreadId() };
+    let mut registered = Vec::new();
+
+    for (index, binding) in bindings.into_iter().enumerate() {
+        let Ok((mods, vk)) = parse_hotkey(&binding.shortcut) else {
+            continue;
+        };
+        let id = 0x4400 + index as i32;
+        let ok = unsafe { RegisterHotKey(None, id, mods | MOD_NOREPEAT, vk).is_ok() };
+        if ok {
+            registered.push((id, binding.action));
+        }
+    }
+
+    let _ = ready_tx.send(thread_id);
+
+    let mut msg = MSG::default();
+    while unsafe { GetMessageW(&mut msg, None, 0, 0).into() } {
+        if msg.message == WM_HOTKEY {
+            if let Some((_, action)) = registered.iter().find(|(id, _)| *id == msg.wParam.0 as i32)
+            {
+                let _ = tx.send(*action);
+            }
+        }
+    }
+
+    for (id, _) in registered {
+        unsafe {
+            let _ = UnregisterHotKey(None, id);
+        }
+    }
+}
+
+fn parse_hotkey(shortcut: &str) -> Result<(HOT_KEY_MODIFIERS, u32)> {
+    let mut mods = HOT_KEY_MODIFIERS(0);
+    let mut key = None;
+
+    for raw in shortcut.split('+') {
+        let part = raw.trim().to_ascii_uppercase();
+        match part.as_str() {
+            "CTRL" | "CONTROL" => mods |= MOD_CONTROL,
+            "SHIFT" => mods |= MOD_SHIFT,
+            "ALT" => mods |= MOD_ALT,
+            "WIN" | "META" | "CMD" | "COMMAND" => mods |= MOD_WIN,
+            "." | "PERIOD" => key = Some(0xBE),
+            "," | "COMMA" => key = Some(0xBC),
+            _ if part.len() == 1 => key = part.bytes().next().map(u32::from),
+            _ if part.starts_with('F') => {
+                let n = part[1..].parse::<u32>()?;
+                if !(1..=24).contains(&n) {
+                    anyhow::bail!("function key out of range: {shortcut}");
+                }
+                key = Some(u32::from(VK_F1.0) + n - 1);
+            }
+            _ => anyhow::bail!("unsupported hotkey token '{part}' in {shortcut}"),
+        }
+    }
+
+    let vk = key.with_context(|| format!("hotkey has no key: {shortcut}"))?;
+    Ok((mods, vk))
 }

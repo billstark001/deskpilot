@@ -1,7 +1,8 @@
 use anyhow::Result;
 use deskpilot_core::{
-    CaptureAdapter, ImageFrame, InputAdapter, KeyCode, MouseButton, PlatformBundle, RecordedEvent,
-    RecorderAdapter, RecordingSession, Rect,
+    CaptureAdapter, HotkeyAction, HotkeyAdapter, HotkeyBinding, HotkeyRegistration, ImageFrame,
+    InputAdapter, KeyCode, MouseButton, PlatformBundle, RecordedEvent, RecorderAdapter,
+    RecordingSession, Rect,
 };
 use std::sync::{mpsc, Arc};
 
@@ -18,7 +19,8 @@ impl MacPlatform {
         Ok(PlatformBundle {
             input: p.clone(),
             capture: p.clone(),
-            recorder: p,
+            recorder: p.clone(),
+            hotkeys: p,
         })
     }
 }
@@ -61,6 +63,16 @@ impl RecorderAdapter for MacPlatform {
         _tx: mpsc::Sender<RecordedEvent>,
     ) -> Result<Box<dyn RecordingSession>> {
         anyhow::bail!("macOS recorder is scaffolded; implement event tap recording")
+    }
+}
+
+impl HotkeyAdapter for MacPlatform {
+    fn start_hotkeys(
+        &self,
+        _bindings: Vec<HotkeyBinding>,
+        _tx: mpsc::Sender<HotkeyAction>,
+    ) -> Result<Box<dyn HotkeyRegistration>> {
+        anyhow::bail!("macOS hotkeys are scaffolded; implement Carbon/RegisterEventHotKey")
     }
 }
 

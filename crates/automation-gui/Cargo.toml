@@ -18,6 +18,9 @@ deskpilot-mac = { path = "../automation-mac" }
 anyhow.workspace = true
 slint.workspace = true
 parking_lot.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
 
 [build-dependencies]
 slint-build.workspace = true
